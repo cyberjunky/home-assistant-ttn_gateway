@@ -1,4 +1,4 @@
 {
-  "name": "TTN Gateway Sensor",
-  "country": "NL"
+  "name": "TTN Gateway",
+  "homeassistant": "2026.3.0"
 }
