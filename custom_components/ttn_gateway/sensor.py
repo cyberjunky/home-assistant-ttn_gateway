@@ -1,257 +1,178 @@
-"""
-Support for reading The Things Network Gateway status.
+"""Sensors of a The Things Gateway: packet counters, uptime, versions and network details."""
 
-configuration.yaml
+from __future__ import annotations
 
-sensor:
-    - platform: ttn_gateway
-        host: IP_ADDRESS
-        scan_interval: 10
-        resources:
-        - gateway
-        - hwversion
-        - blversion
-        - fwversion
-        - uptime
-        - connected
-        - interface
-        - ssid
-        - activationlocked
-        - configured
-        - region
-        - gwcard
-        - brokerconnected
-        - packetsup
-        - packetsdown
-        - estore
-"""
-import logging
-from datetime import timedelta
-import aiohttp
-import asyncio
-import async_timeout
+from dataclasses import dataclass
+from typing import Any
+
 import voluptuous as vol
+from homeassistant.components.sensor import (
+    PLATFORM_SCHEMA as SENSOR_PLATFORM_SCHEMA,
+)
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.config_entries import SOURCE_IMPORT
+from homeassistant.const import CONF_HOST, CONF_RESOURCES, EntityCategory, UnitOfTime
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.entity_platform import (
+    AddConfigEntryEntitiesCallback,
+    AddEntitiesCallback,
+)
+from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType, StateType
 
-from homeassistant.components.sensor import PLATFORM_SCHEMA
-import homeassistant.helpers.config_validation as cv
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.const import (
-    CONF_HOST, CONF_SCAN_INTERVAL, CONF_RESOURCES
-    )
-from homeassistant.util import Throttle
-from homeassistant.helpers.entity import Entity
+from .const import DOMAIN, NAME
+from .coordinator import TTNGatewayConfigEntry
+from .entity import TTNGatewayEntity
 
-BASE_URL = 'http://{0}/status.cgi'
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 0
 
-MIN_TIME_BETWEEN_UPDATES = timedelta(seconds=10)
-
-SENSOR_PREFIX = 'TTN_GW '
-SENSOR_TYPES = {
-    'gateway': ['Gateway', '', 'mdi:router-wireless'],
-    'hwversion': ['Hardware Version', '', 'mdi:file-document'],
-    'blversion': ['Bootloader Version', '', 'mdi:file-document'],
-    'fwversion': ['Firmware Version', '', 'mdi:file-document'],
-    'uptime': ['Uptime', 'Sec.', 'mdi:timer-sand'],
-    'connected': ['Connected', '', 'mdi:power-plug'],
-    'interface': ['Interface', '', 'mdi:ethernet-cable'],
-    'ssid': ['SSID', '', 'mdi:access-point'],
-    'activationlocked': ['Activation Locked', '', 'mdi:lock-outline'],
-    'configured': ['Configured', '', 'mdi:cog'],
-    'region': ['Region', '', 'mdi:map-marker-radius'],
-    'gwcard': ['Gateway Card', '', 'mdi:radio-tower'],
-    'brokerconnected': ['Broker Connected', '', 'mdi:forum-outline'],
-    'packetsup': ['Packets Up', 'pkts', 'mdi:gauge'],
-    'packetsdown': ['Packets Down', 'pkts', 'mdi:gauge'],
-    'estore': ['External Storage', '', 'mdi:sd'],
+# What the gateway reports as its network interface, and the state it gets in Home Assistant
+INTERFACES = {
+    "WIFI & Ethernet": "wifi_ethernet",
+    "Ethernet": "ethernet",
+    "WIFI": "wifi",
+    "No": "none",
 }
 
-PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
-    vol.Required(CONF_HOST): cv.string,
-    vol.Required(CONF_RESOURCES, default=list(SENSOR_TYPES)):
-        vol.All(cv.ensure_list, [vol.In(SENSOR_TYPES)]),
-})
-
-async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    """Setup the TTN gateway sensors."""
-
-    scan_interval = config.get(CONF_SCAN_INTERVAL)
-    host = config.get(CONF_HOST)
-
-    ttndata = TTNGatewayData(hass, host)
-    await ttndata.async_update()
-
-    entities = []
-    for resource in config[CONF_RESOURCES]:
-        sensor_type = resource.lower()
-        name = SENSOR_PREFIX + SENSOR_TYPES[resource][0]
-        unit = SENSOR_TYPES[resource][1]
-        icon = SENSOR_TYPES[resource][2]
-
-        _LOGGER.debug("Adding TTN Gateway sensor: {}, {}, {}, {}".format(name, sensor_type, unit, icon))
-        entities.append(TTNGatewaySensor(ttndata, name, sensor_type, unit, icon))
-
-    async_add_entities(entities, True)
+# The pre-2.0 YAML platform, read only to import it into a config entry
+PLATFORM_SCHEMA = SENSOR_PLATFORM_SCHEMA.extend(
+    {
+        vol.Required(CONF_HOST): cv.string,
+        vol.Optional(CONF_RESOURCES): vol.All(cv.ensure_list, [cv.string]),
+    }
+)
 
 
-# pylint: disable=abstract-method
-class TTNGatewayData(object):
-    """Handle TTN Gateway object and limit updates."""
-    def __init__(self, hass, host):
-        """Initialize the data."""
-        self._hass = hass
-        self._host = host
+@dataclass(frozen=True, kw_only=True)
+class TTNGatewaySensorEntityDescription(SensorEntityDescription):
+    """A sensor, and the field of status.cgi it shows."""
 
-        self._url = BASE_URL.format(self._host)
-        self._data = None
+    status_key: str
 
-    @Throttle(MIN_TIME_BETWEEN_UPDATES)
-    async def async_update(self):
-        """Update the data from the TTN Gateway."""
-        _LOGGER.debug(
-                "Downloading data from TTN Gateway: %s", self._url
-        )
 
-        try:
-            websession = async_get_clientsession(self._hass)
-            with async_timeout.timeout(5):
-                response = await websession.get(self._url)
-            _LOGGER.debug(
-                "Response status from TTN Gateway: %s", response.status
-            )
-        except (asyncio.TimeoutError, aiohttp.ClientError) as err:
-            _LOGGER.error("Cannot connect to TTN Gateway: %s", err)
-            self._data = None
-            return
-        except Exception as err:
-            _LOGGER.error("Error downloading from TTN Gateway: %s", err)
-            self._data = None
-            return
+SENSORS: tuple[TTNGatewaySensorEntityDescription, ...] = (
+    TTNGatewaySensorEntityDescription(
+        key="packetsup",
+        status_key="pup",
+        translation_key="packets_up",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+    ),
+    TTNGatewaySensorEntityDescription(
+        key="packetsdown",
+        status_key="pdown",
+        translation_key="packets_down",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+    ),
+    TTNGatewaySensorEntityDescription(
+        key="uptime",
+        status_key="uptime",
+        translation_key="uptime",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        suggested_unit_of_measurement=UnitOfTime.HOURS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    TTNGatewaySensorEntityDescription(
+        key="interface",
+        status_key="interface",
+        translation_key="interface",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(INTERFACES.values()),
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    TTNGatewaySensorEntityDescription(
+        key="ssid",
+        status_key="ssid",
+        translation_key="ssid",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    TTNGatewaySensorEntityDescription(
+        key="region",
+        status_key="region",
+        translation_key="region",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    TTNGatewaySensorEntityDescription(
+        key="gwcard",
+        status_key="gwcard",
+        translation_key="gateway_card",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    TTNGatewaySensorEntityDescription(
+        key="hwversion",
+        status_key="hwversion",
+        translation_key="hardware_version",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    TTNGatewaySensorEntityDescription(
+        key="blversion",
+        status_key="blversion",
+        translation_key="bootloader_version",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    TTNGatewaySensorEntityDescription(
+        key="fwversion",
+        status_key="fwversion",
+        translation_key="firmware_version",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+)
 
-        try:
-            self._data = await response.json(content_type='text/html')
-            _LOGGER.debug("Data received from TTN Gateway: %s", self._data)
-        except Exception as err:
-            _LOGGER.error("Cannot parse data from TTN Gateway: %s", err)
-            self._data = None
-            return
+
+async def async_setup_platform(
+    hass: HomeAssistant,
+    config: ConfigType,
+    async_add_entities: AddEntitiesCallback,
+    discovery_info: DiscoveryInfoType | None = None,
+) -> None:
+    """Import the old YAML platform into a config entry, and ask to remove the YAML."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_IMPORT}, data={CONF_HOST: config[CONF_HOST]}
+    )
+    imported = result["type"] is FlowResultType.CREATE_ENTRY or (
+        result["type"] is FlowResultType.ABORT and result["reason"] == "already_configured"
+    )
+    reason = "deprecated_yaml" if imported else "deprecated_yaml_import_failed"
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"{reason}_{config[CONF_HOST]}",
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=reason,
+        translation_placeholders={"host": config[CONF_HOST], "integration_title": NAME},
+    )
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: TTNGatewayConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up the sensors of a gateway."""
+    coordinator = entry.runtime_data
+    async_add_entities(TTNGatewaySensor(coordinator, description) for description in SENSORS)
+
+
+class TTNGatewaySensor(TTNGatewayEntity, SensorEntity):
+    """A sensor of the gateway."""
+
+    entity_description: TTNGatewaySensorEntityDescription
 
     @property
-    def latest_data(self):
-        """Return the latest data object."""
-        if self._data:
-            return self._data
-        return None
-
-
-class TTNGatewaySensor(Entity):
-    """Representation of TTN gateway data."""
-
-    def __init__(self, ttndata, name, sensor_type, unit, icon):
-        """Initialize the sensor."""
-        self._ttndata = ttndata
-        self._name = name
-        self._type = sensor_type
-        self._unit = unit
-        self._icon = icon
-
-        self._state = None
-
-    @property
-    def name(self):
-        """Return the name of the sensor."""
-        return self._name
-
-    @property
-    def icon(self):
-        """Icon to use in the frontend, if any."""
-        return self._icon
-
-    @property
-    def state(self):
-        """Return the state of the sensor."""
-        return self._state
-
-    @property
-    def unit_of_measurement(self):
-        """Return the unit of measurement of this entity, if any."""
-        return self._unit
-
-    @property
-    def extra_state_attributes(self):
-        """Return the state attributes of this device."""
-        attr = {}
-        return attr
-
-    async def async_update(self):
-        """Get the latest data and use it to update our sensor state."""
-
-        await self._ttndata.async_update()
-        ttnstatus = self._ttndata.latest_data
-
-        if ttnstatus:
-            if self._type == 'gateway':
-                if 'gateway' in ttnstatus:
-                    self._state = ttnstatus["gateway"]
-
-            elif self._type == 'hwversion':
-                if 'hwversion' in ttnstatus:
-                    self._state = ttnstatus["hwversion"]
-
-            elif self._type == 'blversion':
-                if 'blversion' in ttnstatus:
-                    self._state = ttnstatus["blversion"]
-
-            elif self._type == 'fwversion':
-                if 'fwversion' in ttnstatus:
-                    self._state = ttnstatus["fwversion"]
-
-            elif self._type == 'uptime':
-                if 'uptime' in ttnstatus:
-                    self._state = ttnstatus["uptime"]
-
-            elif self._type == 'connected':
-                if 'connected' in ttnstatus:
-                    self._state = ttnstatus["connected"]
-
-            elif self._type == 'interface':
-                if 'interface' in ttnstatus:
-                    self._state = ttnstatus["interface"]
-
-            elif self._type == 'ssid':
-                if 'ssid' in ttnstatus:
-                    self._state = ttnstatus["ssid"]
-
-            elif self._type == 'activationlocked':
-                if 'activation_locked' in ttnstatus:
-                    self._state = ttnstatus["activation_locked"]
-
-            elif self._type == 'configured':
-                if 'configured' in ttnstatus:
-                    self._state = ttnstatus["configured"]
-
-            elif self._type == 'region':
-                if 'region' in ttnstatus:
-                    self._state = ttnstatus["region"]
-
-            elif self._type == 'gwcard':
-                if 'gwcard' in ttnstatus:
-                    self._state = ttnstatus["gwcard"]
-
-            elif self._type == 'brokerconnected':
-                if 'connbroker' in ttnstatus:
-                    self._state = ttnstatus["connbroker"]
-
-            elif self._type == 'packetsup':
-                if 'pup' in ttnstatus:
-                    self._state = ttnstatus["pup"]
-
-            elif self._type == 'packetsdown':
-                if 'pdown' in ttnstatus:
-                    self._state = ttnstatus["pdown"]
-
-            elif self._type == 'estore':
-                if 'estor' in ttnstatus:
-                    self._state = ttnstatus["estor"]
-
-            _LOGGER.debug("Device: {} State: {}".format(self._type, self._state))
+    def native_value(self) -> StateType:
+        """Return the value the gateway reports."""
+        value: Any = self.coordinator.data.get(self.entity_description.status_key)
+        if self.entity_description.device_class is SensorDeviceClass.ENUM:
+            return INTERFACES.get(value)
+        if value is None or value == "":
+            return None
+        return value

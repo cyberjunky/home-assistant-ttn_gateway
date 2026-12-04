@@ -1,0 +1,60 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "activation_locked": {
+        "default": "mdi:lock-outline",
+        "state": {
+          "off": "mdi:lock-open-variant-outline"
+        }
+      },
+      "broker_connected": {
+        "default": "mdi:forum-outline"
+      },
+      "configured": {
+        "default": "mdi:cog"
+      },
+      "external_storage": {
+        "default": "mdi:sd"
+      },
+      "gateway": {
+        "default": "mdi:router-wireless"
+      }
+    },
+    "sensor": {
+      "bootloader_version": {
+        "default": "mdi:file-document"
+      },
+      "firmware_version": {
+        "default": "mdi:file-document"
+      },
+      "gateway_card": {
+        "default": "mdi:radio-tower"
+      },
+      "hardware_version": {
+        "default": "mdi:file-document"
+      },
+      "interface": {
+        "default": "mdi:ethernet-cable",
+        "state": {
+          "wifi": "mdi:wifi",
+          "none": "mdi:lan-disconnect"
+        }
+      },
+      "packets_down": {
+        "default": "mdi:download-network-outline"
+      },
+      "packets_up": {
+        "default": "mdi:upload-network-outline"
+      },
+      "region": {
+        "default": "mdi:map-marker-radius"
+      },
+      "ssid": {
+        "default": "mdi:access-point"
+      },
+      "uptime": {
+        "default": "mdi:timer-sand"
+      }
+    }
+  }
+}

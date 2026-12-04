@@ -1,10 +1,15 @@
 {
   "domain": "ttn_gateway",
-  "name": "TTN Gateway Sensor",
-  "version": "1.0.6",
+  "name": "TTN Gateway",
+  "categories": ["computers_network.routers_network"],
+  "codeowners": ["@cyberjunky"],
+  "config_flow": true,
+  "connectivity": ["network"],
+  "dependencies": [],
   "documentation": "https://github.com/cyberjunky/home-assistant-ttn_gateway",
+  "integration_type": "device",
+  "iot_class": "local_polling",
   "issue_tracker": "https://github.com/cyberjunky/home-assistant-ttn_gateway/issues",
   "requirements": [],
-  "dependencies": [],
-  "codeowners": ["@cyberjunky"]
+  "version": "2.0.0"
 }
