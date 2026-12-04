@@ -1,0 +1,110 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a The Things Gateway",
+        "description": "Enter the address of your The Things Gateway on the local network. Its status is read from the status.cgi page of the gateway.",
+        "data": {
+          "host": "Host"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the gateway, for example 192.168.1.50."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the address of the gateway",
+        "description": "Enter the new address of your The Things Gateway on the local network.",
+        "data": {
+          "host": "Host"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the gateway, for example 192.168.1.50."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the gateway. Check the address and that the gateway is on.",
+      "invalid_data": "Something answers at this address, but it is not the status page of a The Things Gateway.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This gateway is already configured.",
+      "cannot_connect": "Failed to connect to the gateway.",
+      "invalid_data": "The address does not serve the status page of a The Things Gateway.",
+      "reconfigure_successful": "The address of the gateway was changed.",
+      "unknown": "Unexpected error."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "activation_locked": {
+        "name": "Activation locked"
+      },
+      "broker_connected": {
+        "name": "Broker connected"
+      },
+      "configured": {
+        "name": "Configured"
+      },
+      "connected": {
+        "name": "Connected"
+      },
+      "external_storage": {
+        "name": "External storage"
+      },
+      "gateway": {
+        "name": "Gateway"
+      }
+    },
+    "sensor": {
+      "bootloader_version": {
+        "name": "Bootloader version"
+      },
+      "firmware_version": {
+        "name": "Firmware version"
+      },
+      "gateway_card": {
+        "name": "Gateway card"
+      },
+      "hardware_version": {
+        "name": "Hardware version"
+      },
+      "interface": {
+        "name": "Interface",
+        "state": {
+          "ethernet": "Ethernet",
+          "none": "None",
+          "wifi": "Wi-Fi",
+          "wifi_ethernet": "Wi-Fi and Ethernet"
+        }
+      },
+      "packets_down": {
+        "name": "Packets down",
+        "unit_of_measurement": "packets"
+      },
+      "packets_up": {
+        "name": "Packets up",
+        "unit_of_measurement": "packets"
+      },
+      "region": {
+        "name": "Region"
+      },
+      "ssid": {
+        "name": "SSID"
+      },
+      "uptime": {
+        "name": "Uptime"
+      }
+    }
+  },
+  "issues": {
+    "deprecated_yaml": {
+      "title": "The {integration_title} YAML configuration is being removed",
+      "description": "Configuring {integration_title} in YAML is deprecated. Your gateway at {host} has been imported into the UI.\n\nRemove the `ttn_gateway` sensor platform from your `configuration.yaml` and restart Home Assistant to fix this issue."
+    },
+    "deprecated_yaml_import_failed": {
+      "title": "The {integration_title} YAML configuration could not be imported",
+      "description": "Configuring {integration_title} in YAML is deprecated, and the gateway at {host} could not be imported because it did not answer with its status.\n\nCheck that the gateway is on and reachable, then remove the `ttn_gateway` sensor platform from your `configuration.yaml`, restart Home Assistant and add the gateway in **Settings > Devices & services**."
+    }
+  }
+}
